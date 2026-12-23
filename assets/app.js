@@ -303,7 +303,7 @@ async function graphView(m, r) {
   const shown = new Set(types.map(([k]) => k));
   app.innerHTML = `<div class="graphv view" id="gv">
     <div class="gtools"><label class="search">${I.search}<input id="gq" type="search" placeholder="Find a character, place, event" autocomplete="off" list="gnames"></label>
-      <datalist id="gnames">${g.nodes.map(n => `<option value="${esc(n.name)}">`).join('')}</datalist>
+      <datalist id="gnames">${g.nodes.map(n => `<option value="${esc(n.name)}">${n.universe ? esc(n.universe) : ''}</option>`).join('')}</datalist>
       <div class="chips">${types.map(([k, t]) => `<button class="chip on" data-k="${k}" style="--c:${t.color}"><i></i>${esc(t.label)}</button>`).join('')}</div></div>
     <div class="ghint">Drag to move \u00b7 scroll to zoom \u00b7 click a dot</div>
     <div class="timeline"><label>Story so far</label><input type="range" id="tl" min="0" max="${seasons.length - 1}" value="${seasons.length - 1}" aria-label="Story so far"><output id="tlo"></output></div>
@@ -322,7 +322,7 @@ async function graphView(m, r) {
   const fg = ForceGraph()($('#fg'))
     .width(gv.clientWidth).height(gv.clientHeight).backgroundColor('rgba(0,0,0,0)')
     .nodeId('id').nodeVal(n => size(n) ** 2 / 4).nodeLabel(() => '')
-    .linkColor(k => { const on = sel && (k.source.id === sel.id || k.target.id === sel.id); return on ? 'rgba(255,210,122,.75)' : k.l.kind === 's' ? 'rgba(255,255,255,.025)' : k.l.kind === 't' ? 'rgba(255,255,255,.35)' : sel ? 'rgba(140,150,175,.05)' : 'rgba(140,150,175,.12)'; })
+    .linkColor(k => { const on = sel && (k.source.id === sel.id || k.target.id === sel.id); return on ? 'rgba(255,210,122,.75)' : k.l.kind === 's' ? 'rgba(255,255,255,.025)' : k.l.kind === 't' ? 'rgba(255,255,255,.35)' : k.l.kind === 'v' ? 'rgba(181,140,255,.45)' : sel ? 'rgba(140,150,175,.05)' : 'rgba(140,150,175,.12)'; })
     .linkWidth(k => (sel && (k.source.id === sel.id || k.target.id === sel.id)) ? 1.6 : k.l.kind === 't' ? 1.4 : .5)
     .linkDirectionalParticles(k => sel && (k.source.id === sel.id || k.target.id === sel.id) ? 2 : 0).linkDirectionalParticleWidth(2).linkDirectionalParticleColor(() => '#ffd27a')
     .d3VelocityDecay(.3).cooldownTicks(220).warmupTicks(30)
@@ -349,7 +349,7 @@ async function graphView(m, r) {
     .onNodeClick(n => go(`#/${m.id}/graph/${encodeURIComponent(n.id)}`))
     .onBackgroundClick(() => go(`#/${m.id}/graph`));
   fg.d3Force('charge').strength(n => n.type === 'S' ? -260 : -38).distanceMax(420);
-  fg.d3Force('link').distance(k => k.l.kind === 't' ? 70 : k.l.kind === 's' ? 46 : 34).strength(k => k.l.kind === 't' ? .9 : k.l.kind === 's' ? .25 : .05);
+  fg.d3Force('link').distance(k => k.l.kind === 'v' ? 22 : k.l.kind === 't' ? 70 : k.l.kind === 's' ? 46 : 34).strength(k => k.l.kind === 't' ? .9 : k.l.kind === 's' ? .25 : .05);
   fg.graphData(data());
   const fit = () => fg.zoomToFit(600, 60);
   setTimeout(() => { if (!sel) fit(); }, 1200);
@@ -362,7 +362,8 @@ async function graphView(m, r) {
   $('#gq').onchange = $('#gq').onkeydown = e => {
     if (e.type === 'keydown' && e.key !== 'Enter') return;
     const v = e.target.value.trim().toLowerCase(); if (!v) return;
-    const n = g.nodes.find(n => n.name.toLowerCase() === v) || g.nodes.find(n => n.name.toLowerCase().startsWith(v)) || g.nodes.find(n => n.name.toLowerCase().includes(v) || n.aka.some(a => a.toLowerCase().includes(v)));
+    const sc = n => { const nm = n.name.toLowerCase(), ak = (n.aka || []).map(x => x.toLowerCase()); let s = nm === v ? 100 : ak.includes(v) ? 90 : nm.startsWith(v) ? 60 : (' ' + nm).includes(' ' + v) ? 55 : nm.includes(v) ? 35 : ak.some(x => x.includes(v)) ? 30 : (n.universe || '').toLowerCase().includes(v) ? 10 : 0; if (!s) return 0; if (n.type === 'S') s -= 15; if (n.variant_of) s -= 8; return s + Math.min(n.deg, 90) / 4; };
+    let n = null, best = 0; g.nodes.forEach(o => { const s = sc(o); if (s > best) { best = s; n = o; } });
     if (n) { e.target.value = ''; e.target.blur(); go(`#/${m.id}/graph/${encodeURIComponent(n.id)}`); }
   };
   function select(id) {
@@ -375,22 +376,37 @@ async function graphView(m, r) {
     const center = () => { if (sel.x != null) { fg.centerAt(sel.x + (innerWidth > 640 ? 120 / fg.zoom() : 0), sel.y + (innerWidth <= 640 ? 120 / fg.zoom() : 0), 700); if (fg.zoom() < 2) fg.zoom(2.4, 700); } };
     sel.x == null ? setTimeout(center, 1300) : center();
   }
+  const DIR = { m: ['Member of', 'Members'], c: ['Created or caused', 'Created or caused by'], l: ['Found in', 'What is here'], u: ['Uses, wants or powers', 'Used or wanted by'], i: ['Is secretly, or a version of', 'Other forms of it'], e: ['Took part in', 'Who was involved'], a: ['Allies', 'Allies'], x: ['Enemies', 'Enemies'], f: ['Family', 'Family'] };
+  const mainOf = n => { const v = n.adj.find(([o, l]) => l.kind === 'v' && l.a === n.id); return v ? v[0] : null; };
+  const variantsOf = n => n.adj.filter(([o, l]) => l.kind === 'v' && l.b === n.id).map(([o]) => o).sort((p, q) => (d.byId[p.first] ? d.byId[p.first].i : 999) - (d.byId[q.first] ? d.byId[q.first].i : 999));
   function panel(n) {
     const t = g.types[n.type] || {}, first = d.byId[n.first];
-    const conns = n.adj.filter(([o, l]) => l.kind !== 's' && l.kind !== 't').sort((a, b) => b[0].deg - a[0].deg);
-    const inSeason = n.type === 'S' ? g.nodes.filter(o => o.type !== 'S' && o.first === n.first).sort((a, b) => b.deg - a.deg) : [];
     const sec = id => d.byId[id];
+    const main = mainOf(n), vars = variantsOf(n), sibs = main ? [main, ...variantsOf(main).filter(o => o !== n)] : [];
+    const groups = {};
+    n.adj.forEach(([o, l]) => { if (l.kind === 's' || l.kind === 't' || l.kind === 'v') return; const dn = DIR[l.kind] ? DIR[l.kind][l.a === n.id ? 0 : 1] : (g.kinds[l.kind] || 'Linked'); (groups[dn] = groups[dn] || new Map()).set(o.id, [o, l]); });
+    const gl = Object.entries(groups).map(([k, mp]) => [k, [...mp.values()].sort((p, q) => q[0].deg - p[0].deg)]).sort((p, q) => q[1].length - p[1].length);
+    const nrel = gl.reduce((s, [, r]) => s + r.length, 0);
+    const inSeason = n.type === 'S' ? g.nodes.filter(o => o.type !== 'S' && o.first === n.first).sort((a, b) => b.deg - a.deg) : [];
+    const det = n.details || [];
+    const hist = (n.history || []).filter(h => sec(h.section)).sort((p, q) => sec(p.section).i - sec(q.section).i);
+    const pic = (n.pictures && n.pictures[0] && n.pictures[0].image) || n.image || (main && main.image);
     side.innerHTML = `<button class="x" aria-label="Close">${I.x}</button>
-      ${n.image ? `<div class="pic" style="background-image:url('${url(m, (n.pictures && n.pictures[0] && n.pictures[0].image) || n.image)}')"></div>` : '<div style="height:60px"></div>'}
-      <div class="in" style="--c:${t.color}"><div class="ty"><i></i>${esc(t.label)}</div><h2>${esc(n.name)}</h2>
-      ${n.aka && n.aka.length ? `<div class="aka">Also: ${esc(n.aka.filter(a => a !== n.name).slice(0, 5).join(', '))}</div>` : ''}
-      <p class="sum">${esc(n.summary)}</p>
+      ${pic ? `<div class="pic" style="background-image:url('${url(m, pic)}')"></div>` : '<div style="height:60px"></div>'}
+      <div class="in" style="--c:${t.color}"><div class="ty"><i></i>${esc(t.label)}${main ? ' \u00b7 variant' : ''}</div><h2>${esc(n.name)}</h2>
+      ${n.universe ? `<div class="uni"><b>Universe</b>${esc(n.universe)}</div>` : ''}
+      ${main ? `<a class="varof" href="#/${m.id}/graph/${encodeURIComponent(main.id)}">Variant of <b>${esc(main.name)}</b> \u203a</a>` : ''}
+      ${n.aka && n.aka.length ? `<div class="aka">Also: ${esc(n.aka.filter(a => a !== n.name).slice(0, 6).join(', '))}</div>` : ''}
+      <p class="sum">${esc(n.summary || '')}</p>
+      ${det.length ? `<div class="det">${det.slice(0, 2).map(p => `<p>${esc(p)}</p>`).join('')}${det.length > 2 ? `<details><summary>More about ${esc(n.name)}</summary>${det.slice(2).map(p => `<p>${esc(p)}</p>`).join('')}</details>` : ''}</div>` : ''}
       ${n.status ? `<div class="st"><b>${n.type === 'S' ? 'When' : 'Now'}:</b> ${esc(n.status)}</div>` : ''}
       <div class="acts">${first ? `<a class="btn pri" href="#/${m.id}/read/${first.id}">${I.read}Read</a>` : ''}${first && first.video ? `<a class="btn" href="${watchAt(m, first)}">${I.play}Watch ${fmt(first.video.t)}</a>` : ''}</div>
-      ${n.history && n.history.length ? `<h4>Story</h4><div class="hist">${n.history.map(h => `<a href="#/${m.id}/read/${h.section}"><small>${esc(sec(h.section) ? sec(h.section).tag : '')}</small>${esc(h.text)}</a>`).join('')}</div>` : ''}
-      ${inSeason.length ? `<h4>First seen here \u00b7 ${inSeason.length}</h4><div class="conn">${inSeason.slice(0, 40).map(o => row(o, (g.types[o.type] || {}).label)).join('')}</div>` : ''}
-      ${conns.length ? `<h4>Connections \u00b7 ${conns.length}</h4><div class="conn">${conns.slice(0, 60).map(([o, l]) => row(o, l.label || g.kinds[l.kind])).join('')}</div>` : ''}
-      ${n.versions && n.versions.length ? `<h4>Versions</h4><div class="vers">${n.versions.map(v => `<div>${v.image ? `<img loading="lazy" src="${url(m, v.image)}" alt="">` : ''}<b>${esc(v.name)}</b>${esc(v.note)}</div>`).join('')}</div>` : ''}
+      ${hist.length ? `<h4>Appearances \u00b7 ${hist.length}</h4><div class="hist tl">${hist.map(h => `<a href="#/${m.id}/read/${h.section}"><small>${esc(sec(h.section).tag)} \u00b7 ${esc(sec(h.section).title)}</small>${esc(h.text)}</a>`).join('')}</div>` : ''}
+      ${vars.length ? `<h4>Variants \u00b7 ${vars.length}</h4><div class="conn">${vars.map(o => row(o, o.universe || 'Another version')).join('')}</div>` : ''}
+      ${sibs.length ? `<h4>Other versions \u00b7 ${sibs.length}</h4><div class="conn">${sibs.map(o => row(o, o === main ? 'Main version' : (o.universe || 'Another version'))).join('')}</div>` : ''}
+      ${inSeason.length ? `<h4>First seen here \u00b7 ${inSeason.length}</h4><div class="conn">${inSeason.slice(0, 60).map(o => row(o, (g.types[o.type] || {}).label)).join('')}</div>` : ''}
+      ${nrel ? `<h4>Relations \u00b7 ${nrel}</h4>${gl.map(([k, rows]) => `<div class="rgrp"><small>${esc(k)}</small><div class="conn">${rows.slice(0, 40).map(([o, l]) => row(o, l.label || '')).join('')}</div></div>`).join('')}` : ''}
+      ${n.versions && n.versions.length ? `<h4>Looks</h4><div class="vers">${n.versions.map(v => `<div>${v.image ? `<img loading="lazy" src="${url(m, v.image)}" alt="">` : ''}<b>${esc(v.name)}</b>${esc(v.note)}</div>`).join('')}</div>` : ''}
       ${n.sections && n.sections.length > 1 ? `<h4>Mentioned in</h4><div class="chips">${n.sections.map(id => sec(id) ? `<a class="chip on" style="--c:${t.color}" href="#/${m.id}/read/${id}">${esc(sec(id).tag)}</a>` : '').join('')}</div>` : ''}
       </div>`;
     side.classList.add('open'); side.scrollTop = 0;
