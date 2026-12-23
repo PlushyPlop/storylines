@@ -83,13 +83,18 @@ function card(m) {
     <div class="body"><div class="kicker" style="--c:${m.accent}">${esc(m.tagline || '')}</div>
     <h2>${esc(m.title)}</h2><p>${esc(m.description)}</p>
     ${m.stats && m.stats.length ? `<div class="stats">${m.stats.map(s => `<div><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('')}</div>` : ''}</div>`;
-  return live ? `<a class="card" href="#/${m.id}/watch">${inner}</a>` : `<div class="card soon" aria-disabled="true">${inner}</div>`;
+  return live ? `<a class="card" href="#/${m.id}/${m.videos && m.videos.length ? 'watch' : 'read'}">${inner}</a>` : `<div class="card soon" aria-disabled="true">${inner}</div>`;
 }
 function notFound() { topbar(null); app.innerHTML = `<div class="view wrap hero"><h1>Not here.</h1><p><a class="btn" href="#/">All storylines</a></p></div>`; }
 
 /* ---------------- watch ---------------- */
 async function watchView(m, r) {
   const vids = m.videos || [];
+  if (!vids.length) {  // storyline with text and graph but no film yet (manifest "film_note")
+    app.innerHTML = `<div class="view wrap hero"><h1>${esc(m.title)}</h1><p>${esc(m.film_note || 'The film is coming later.')}</p>
+      <p><a class="btn" href="#/${m.id}/read">Read the story</a> <a class="btn" href="#/${m.id}/graph">Open the graph</a></p></div>`;
+    return;
+  }
   const byId = Object.fromEntries(vids.map(v => [v.id, v]));
   const groups = [];
   vids.forEach(v => { let g = groups.find(g => g.name === v.group); if (!g) groups.push(g = { name: v.group, items: [] }); g.items.push(v); });
