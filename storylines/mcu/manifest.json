@@ -1,0 +1,14 @@
+{
+  "id": "mcu",
+  "title": "Marvel Cinematic Universe",
+  "status": "soon",
+  "accent": "#ff4d5e",
+  "cover": "cover.svg",
+  "tagline": "Coming soon",
+  "description": "Every film and series in story order, from Iron Man to the Multiverse Saga.",
+  "stats": [],
+  "media": "https://plushyplop.github.io/storylines-mcu/",
+  "doc": "doc.json",
+  "graph": "graph.json",
+  "videos": []
+}
